@@ -1,0 +1,37 @@
+name: report
+description: Count JUnit tests, write result.json, and upload it
+inputs:
+  junit:
+    description: Path of the JUnit file
+    required: true
+outputs:
+  total:
+    description: Number of tests
+    value: ${{ steps.build.outputs.total }}
+  failed:
+    description: Number of failed tests
+    value: ${{ steps.build.outputs.failed }}
+runs:
+  using: composite
+  steps:
+    - name: Build result.json
+      id: build
+      shell: bash
+      env:
+        JUNIT: ${{ inputs.junit }}
+      run: |
+        # grep exits 1 when it finds no match. GitHub runs bash with -e -o pipefail, so `|| true` keeps
+        # a count of 0 from stopping the step.
+        total=$( (grep -o '<testcase' "$JUNIT" || true) | wc -l)
+        failed=$( (grep -o '<failure' "$JUNIT" || true) | wc -l)
+        jq -n --argjson t "$total" --argjson f "$failed" \
+          '{tests: {total: $t, failed: $f, passed: ($t - $f)}}' > out/result.json
+        cat out/result.json
+        echo "total=$total" >> "$GITHUB_OUTPUT"
+        echo "failed=$failed" >> "$GITHUB_OUTPUT"
+    - name: Upload
+      uses: actions/upload-artifact@v4
+      with:
+        name: result-${{ github.run_attempt }}
+        path: out/
+
